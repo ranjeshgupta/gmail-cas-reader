@@ -1,0 +1,16 @@
+# Dependencies
+/vendor/
+
+# Environment & secrets
+.env
+storage/token.json
+
+# Runtime data — CSV is local state, not source
+storage/emails.csv
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
