@@ -7,11 +7,12 @@ header('Content-Type: application/json');
 set_time_limit(120);
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') { http_response_code(405); echo json_encode(['error' => 'POST only']); exit; }
 
-$body = json_decode(file_get_contents('php://input'), true) ?? [];
-$days = max(1, min(365, (int)($body['days'] ?? 30)));
+$body    = json_decode(file_get_contents('php://input'), true) ?? [];
+$days    = max(1, min(365, (int)($body['days'] ?? 30)));
+$account = trim($body['account'] ?? '');
 
 try {
-    $gmail   = (new GmailAuth())->getService();
+    $gmail   = (new GmailAuth($account))->getService();
     $fetcher = new EmailFetcher($gmail);
     $storage = new Storage();
 

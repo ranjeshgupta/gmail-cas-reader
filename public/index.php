@@ -2,11 +2,24 @@
 require_once __DIR__ . '/../src/bootstrap.php';
 use VRO\{GmailAuth, Storage};
 
-$auth    = new GmailAuth();
-$storage = null;
-$storageError = null;
+// Step 1: resolve account from GET or POST
+$account = strtolower(trim($_GET['account'] ?? $_POST['account'] ?? ''));
 
-try { $storage = new Storage(); } catch (\Throwable $e) { $storageError = $e->getMessage(); }
+// If account submitted via POST form, redirect to GET (PRG pattern)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $account) {
+    header('Location: index.php?account=' . urlencode($account));
+    exit;
+}
+
+$auth         = $account ? new GmailAuth($account) : null;
+$isAuthed     = $auth && $auth->isAuthenticated();
+$authUrl      = $auth ? $auth->getAuthUrl() : null;
+
+$storage      = null;
+$storageError = null;
+if ($isAuthed) {
+    try { $storage = new Storage(); } catch (\Throwable $e) { $storageError = $e->getMessage(); }
+}
 
 $stats   = $storage ? $storage->getStats()   : [];
 $sources = $storage ? $storage->getSources() : [];
@@ -233,10 +246,14 @@ tr:hover td { background: rgba(255,255,255,.012); }
       <span class="brand-name">CAS Email Ingestion — POC</span>
     </div>
     <div class="hdr-right">
-      <?php if ($auth->isAuthenticated()): ?>
-        <span style="font-family:var(--mono);font-size:11px;color:var(--green)">● Gmail connected</span>
-      <?php else: ?>
-        <a href="../oauth/setup.php" class="btn btn-ghost btn-sm">Connect Gmail →</a>
+      <?php if ($account): ?>
+        <span style="font-family:var(--mono);font-size:11px;color:var(--muted2)"><?= htmlspecialchars($account) ?></span>
+        <?php if ($isAuthed): ?>
+          <span style="font-family:var(--mono);font-size:11px;color:var(--green)">● authorized</span>
+        <?php else: ?>
+          <span style="font-family:var(--mono);font-size:11px;color:var(--amber)">● not authorized</span>
+        <?php endif; ?>
+        <a href="index.php" class="btn btn-ghost btn-sm">✕ change</a>
       <?php endif; ?>
     </div>
   </div>
@@ -244,11 +261,35 @@ tr:hover td { background: rgba(255,255,255,.012); }
 
 <main class="shell" style="padding-top:20px">
 
-  <?php if (!$auth->isAuthenticated()): ?>
-  <div class="banner banner-warn">
-    ⚠ Gmail not connected. <a href="../oauth/setup.php" style="color:inherit;font-weight:600;margin-left:8px">Complete OAuth setup →</a>
+  <?php if (!$account): ?>
+  <!-- Step 1: no account entered yet -->
+  <div style="display:flex;align-items:center;justify-content:center;min-height:60vh;">
+    <div style="background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:40px;max-width:420px;width:100%;text-align:center;">
+      <div style="font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-bottom:16px;">Step 1 of 2</div>
+      <h2 style="font-size:18px;font-weight:500;margin-bottom:8px;">Enter Gmail Account</h2>
+      <p style="font-size:13px;color:var(--muted2);margin-bottom:24px;">Enter the Gmail address to fetch CAS emails from.</p>
+      <form method="POST" action="index.php" style="display:flex;flex-direction:column;gap:12px;">
+        <input type="email" name="account" class="inp" style="width:100%;text-align:center;" placeholder="you@gmail.com" required autofocus>
+        <button type="submit" class="btn btn-primary" style="justify-content:center;">Continue →</button>
+      </form>
+    </div>
   </div>
-  <?php endif; ?>
+  <?php elseif (!$isAuthed): ?>
+  <!-- Step 2: account known but not authorized -->
+  <div style="display:flex;align-items:center;justify-content:center;min-height:60vh;">
+    <div style="background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:40px;max-width:420px;width:100%;text-align:center;">
+      <div style="font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-bottom:16px;">Step 2 of 2</div>
+      <h2 style="font-size:18px;font-weight:500;margin-bottom:8px;">Authorize Gmail Access</h2>
+      <p style="font-size:13px;color:var(--muted2);margin-bottom:6px;">
+        <span style="font-family:var(--mono);color:var(--accent);"><?= htmlspecialchars($account) ?></span>
+      </p>
+      <p style="font-size:13px;color:var(--muted2);margin-bottom:24px;">has not been authorized yet. Click below to grant read-only Gmail access.</p>
+      <a href="<?= htmlspecialchars($authUrl) ?>" class="btn btn-primary" style="justify-content:center;display:flex;">→ Authorize with Google</a>
+      <a href="index.php" class="btn btn-ghost" style="justify-content:center;display:flex;margin-top:8px;">← Use a different account</a>
+    </div>
+  </div>
+  <?php else: ?>
+  <!-- Authorized: show dashboard -->
   <?php if ($storageError): ?>
   <div class="banner banner-err">✕ Redis Error: <?= htmlspecialchars($storageError) ?> — Check Redis is running and REDIS_HOST/REDIS_PORT in <code style="background:rgba(0,0,0,.3);padding:1px 6px;border-radius:3px">.env</code></div>
   <?php endif; ?>
@@ -379,6 +420,8 @@ tr:hover td { background: rgba(255,255,255,.012); }
     <?php endif; ?>
   </div>
 
+  <?php endif; // end isAuthed ?>
+
 </main>
 </div>
 
@@ -409,7 +452,7 @@ function triggerFetch() {
   fetch('../api/fetch.php', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ days: parseInt(days) })
+    body: JSON.stringify({ days: parseInt(days), account: <?= json_encode($account) ?> })
   })
   .then(r => r.json())
   .then(d => {

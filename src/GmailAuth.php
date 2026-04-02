@@ -8,11 +8,20 @@ class GmailAuth
 {
     private Client $client;
     private string $tokenFile;
+    private string $account;
 
-    public function __construct()
+    public function __construct(string $account = '')
     {
-        $this->tokenFile = BASE_PATH . '/storage/token.json';
-        @mkdir(dirname($this->tokenFile), 0755, true);
+        $this->account  = strtolower(trim($account));
+        $tokensDir      = BASE_PATH . '/storage/tokens';
+        @mkdir($tokensDir, 0755, true);
+
+        if ($this->account) {
+            $safe            = preg_replace('/[^a-z0-9._@-]/i', '_', $this->account);
+            $this->tokenFile = $tokensDir . '/' . $safe . '.json';
+        } else {
+            $this->tokenFile = BASE_PATH . '/storage/token.json'; // legacy fallback
+        }
 
         $this->client = new Client();
         $this->client->setApplicationName('VRO CAS POC');
@@ -22,24 +31,28 @@ class GmailAuth
         $this->client->setRedirectUri(rtrim($_ENV['APP_URL'] ?? '', '/') . '/oauth/callback.php');
         $this->client->setAccessType('offline');
         $this->client->setPrompt('select_account consent');
+
+        if ($this->account) {
+            $this->client->setLoginHint($this->account);
+        }
     }
 
     /** Returns ready-to-use Gmail service. Throws if not authenticated. */
     public function getService(): Gmail
     {
-        $refreshToken = $_ENV['GMAIL_REFRESH_TOKEN'] ?? '';
+        if (!file_exists($this->tokenFile)) {
+            throw new AuthException('Not authenticated. Complete OAuth first.');
+        }
 
-        if ($refreshToken) {
-            $this->client->refreshToken($refreshToken);
-        } elseif (file_exists($this->tokenFile)) {
-            $token = json_decode(file_get_contents($this->tokenFile), true);
-            $this->client->setAccessToken($token);
-            if ($this->client->isAccessTokenExpired() && isset($token['refresh_token'])) {
-                $this->client->fetchAccessTokenWithRefreshToken($token['refresh_token']);
-                file_put_contents($this->tokenFile, json_encode($this->client->getAccessToken()));
+        $token = json_decode(file_get_contents($this->tokenFile), true);
+        $this->client->setAccessToken($token);
+
+        if ($this->client->isAccessTokenExpired()) {
+            if (!isset($token['refresh_token'])) {
+                throw new AuthException('Token expired. Re-authorize the account.');
             }
-        } else {
-            throw new \RuntimeException('Not authenticated. Visit /oauth/setup.php first.');
+            $this->client->fetchAccessTokenWithRefreshToken($token['refresh_token']);
+            file_put_contents($this->tokenFile, json_encode($this->client->getAccessToken()));
         }
 
         return new Gmail($this->client);
@@ -50,18 +63,39 @@ class GmailAuth
         return $this->client->createAuthUrl();
     }
 
-    public function exchangeCode(string $code): array
+    /**
+     * Exchange auth code, detect the authorized email from Google profile,
+     * save the token keyed by that email, and return the email address.
+     */
+    public function exchangeCode(string $code): string
     {
         $token = $this->client->fetchAccessTokenWithAuthCode($code);
         if (isset($token['error'])) {
             throw new \RuntimeException($token['error_description'] ?? $token['error']);
         }
-        file_put_contents($this->tokenFile, json_encode($token));
-        return $token;
+
+        // Discover the actual authorized email from Google
+        $this->client->setAccessToken($token);
+        $gmail   = new Gmail($this->client);
+        $profile = $gmail->users->getProfile('me');
+        $email   = strtolower($profile->getEmailAddress());
+
+        // Save token keyed by the actual email
+        $tokensDir = BASE_PATH . '/storage/tokens';
+        @mkdir($tokensDir, 0755, true);
+        $safe = preg_replace('/[^a-z0-9._@-]/i', '_', $email);
+        file_put_contents($tokensDir . '/' . $safe . '.json', json_encode($token));
+
+        return $email;
     }
 
     public function isAuthenticated(): bool
     {
-        return !empty($_ENV['GMAIL_REFRESH_TOKEN']) || file_exists($this->tokenFile);
+        return file_exists($this->tokenFile);
+    }
+
+    public function getAccount(): string
+    {
+        return $this->account;
     }
 }
