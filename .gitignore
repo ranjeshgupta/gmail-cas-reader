@@ -1,12 +1,12 @@
 # Dependencies
-/vendor/
+vendor/
+composer.lock
+.claude/
 
 # Environment & secrets
 .env
-storage/token.json
+storage/
 
-# Runtime data — CSV is local state, not source
-storage/emails.csv
 
 # OS / editor
 .DS_Store
