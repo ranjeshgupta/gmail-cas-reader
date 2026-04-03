@@ -120,13 +120,60 @@ FILTER_SUBJECTS="Consolidated Account Statement,CAS Statement,Account Statement,
 FETCH_DAYS_BACK=30
 ```
 
-### 3. Google Cloud setup
+---
 
-1. Go to [console.cloud.google.com](https://console.cloud.google.com) → APIs & Services → Credentials
-2. Create an **OAuth 2.0 Client ID** (Web Application type)
-3. Add Authorized Redirect URI: `{APP_URL}/oauth/callback.php`
-4. Enable the **Gmail API** for the project
-5. Copy Client ID and Secret into `.env`
+### 3. Google Cloud Setup
+
+This is a one-time setup to get your `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET`.
+
+#### Step 1 — Create a Google Cloud Project
+
+1. Go to [console.cloud.google.com](https://console.cloud.google.com)
+2. Click the project dropdown (top left) → **New Project**
+3. Give it a name (e.g. `gmail-cas-reader`) and click **Create**
+4. Make sure the new project is selected in the dropdown
+
+#### Step 2 — Enable the Gmail API
+
+1. In the left sidebar go to **APIs & Services → Library**
+2. Search for **Gmail API**
+3. Click on it → click **Enable**
+
+   > Without this step, all API calls will fail with a 403 error even with valid credentials.
+
+#### Step 3 — Configure the OAuth Consent Screen
+
+1. Go to **APIs & Services → OAuth consent screen**
+2. Choose **External** → click **Create**
+3. Fill in the required fields:
+   - **App name** — e.g. `Gmail CAS Reader`
+   - **User support email** — your email
+   - **Developer contact email** — your email
+4. Click **Save and Continue** through the Scopes and Test Users steps
+5. On the **Test users** step — click **Add Users** and add the Gmail address(es) you want to authorize
+6. Click **Save and Continue** → **Back to Dashboard**
+
+   > **Important:** While the app is in *Testing* mode, only the Gmail accounts added as Test Users can authorize. Any other account will get `Error 403: access_denied`.
+
+#### Step 4 — Create OAuth 2.0 Credentials
+
+1. Go to **APIs & Services → Credentials**
+2. Click **+ Create Credentials → OAuth 2.0 Client ID**
+3. Set **Application type** to **Web Application**
+4. Set a name (e.g. `Gmail CAS Web Client`)
+5. Under **Authorized redirect URIs** click **+ Add URI** and enter:
+   ```
+   http://localhost:8080/oauth/callback.php
+   ```
+   > Replace `http://localhost:8080` with your `APP_URL` from `.env`. The URI must match exactly — including protocol, host, port, and path.
+6. Click **Create**
+7. A dialog shows your credentials — copy both values:
+   - **Client ID** → paste into `GMAIL_CLIENT_ID` in `.env`
+   - **Client Secret** → paste into `GMAIL_CLIENT_SECRET` in `.env`
+
+   > You can also download the credentials as `credentials.json` from the Credentials page at any time.
+
+---
 
 ### 4. Start the server
 
